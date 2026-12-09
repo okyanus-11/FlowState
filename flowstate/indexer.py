@@ -17,7 +17,7 @@ TEXT_EXTENSIONS = {
 IGNORED_DIRS = {
     ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__",
     ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build", "target",
-    ".next", ".tox", ".idea", ".vscode",
+    ".next", ".tox", ".idea", ".vscode", ".ssh", ".aws", ".gnupg",
 }
 SENSITIVE_NAMES = {
     ".env", ".env.local", ".env.production", "id_rsa", "id_ed25519",
@@ -58,7 +58,8 @@ class ProjectIndexer:
                 path = Path(current) / filename
                 if path.is_symlink() or filename in SENSITIVE_NAMES:
                     continue
-                if filename.startswith(".env.") or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".der"}:
+                secret_extensions = {".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".der"}
+                if filename.startswith(".env.") or path.suffix.lower() in secret_extensions:
                     continue
                 if path.suffix.lower() not in TEXT_EXTENSIONS:
                     continue
@@ -70,7 +71,6 @@ class ProjectIndexer:
                 yield path
 
     def index(self) -> int:
-        indexed = 0
         seen: set[str] = set()
         with self.connection:
             for path in self._iter_files():
@@ -98,7 +98,6 @@ class ProjectIndexer:
                 self.connection.execute(
                     "INSERT INTO documents_fts(path, content) VALUES (?, ?)", (relative, content)
                 )
-                indexed += 1
             existing = self.connection.execute("SELECT path FROM documents").fetchall()
             for (relative,) in existing:
                 if relative not in seen:
