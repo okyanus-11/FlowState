@@ -21,7 +21,7 @@ IGNORED_DIRS = {
 }
 SENSITIVE_NAMES = {
     ".env", ".env.local", ".env.production", "id_rsa", "id_ed25519",
-    "secrets.json", "credentials.json",
+    "secrets.json", "credentials.json", ".npmrc", ".pypirc", ".netrc", ".envrc",
 }
 MAX_FILE_BYTES = 750_000
 
@@ -58,7 +58,9 @@ class ProjectIndexer:
                 path = Path(current) / filename
                 if path.is_symlink() or filename in SENSITIVE_NAMES:
                     continue
-                if filename.startswith(".env.") or path.suffix.lower() not in TEXT_EXTENSIONS:
+                if filename.startswith(".env.") or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".der"}:
+                    continue
+                if path.suffix.lower() not in TEXT_EXTENSIONS:
                     continue
                 try:
                     if path.stat().st_size > MAX_FILE_BYTES:
@@ -81,6 +83,11 @@ class ProjectIndexer:
                 except OSError:
                     continue
                 seen.add(relative)
+                cached = self.connection.execute(
+                    "SELECT mtime_ns, size FROM documents WHERE path = ?", (relative,)
+                ).fetchone()
+                if cached == (stat.st_mtime_ns, stat.st_size):
+                    continue
                 self.connection.execute(
                     "INSERT INTO documents(path, content, mtime_ns, size) VALUES (?, ?, ?, ?) "
                     "ON CONFLICT(path) DO UPDATE SET content=excluded.content, "
@@ -97,7 +104,7 @@ class ProjectIndexer:
                 if relative not in seen:
                     self.connection.execute("DELETE FROM documents WHERE path = ?", (relative,))
                     self.connection.execute("DELETE FROM documents_fts WHERE path = ?", (relative,))
-        return indexed
+        return len(seen)
 
     def search(self, query: str, limit: int = 8) -> list[dict[str, str]]:
         terms = re.findall(r"[A-Za-z0-9_]{2,}", query.lower())
