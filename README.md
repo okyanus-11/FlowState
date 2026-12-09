@@ -21,6 +21,8 @@ FlowState is a native desktop environment for running local language models and 
 - Model profile registry with a Qwen3 Abliterated default.
 - Native model library dialog for adding GGUF files and configuring context/GPU layers.
 - In-app start/stop controls for a local `llama-server`.
+- Live CPU, RAM, and NVIDIA GPU telemetry when supported by the host.
+- Captured backend output at the platform-specific FlowState log directory for troubleshooting.
 - Workspace-scoped file read/write primitives.
 - Initial pytest suite and GitHub Actions workflow.
 
@@ -40,7 +42,7 @@ pip install -e ".[dev]"
 flowstate
 ```
 
-Open **Models** to add a GGUF model. The Qwen3 Abliterated profile is the default profile; select a local model file for it or add other models. Configure context size and GPU layers, then choose **Start local engine**. The local API listens on `127.0.0.1:8080`.
+Open **Models** to add a GGUF model. The Qwen3 Abliterated profile is the default profile; paste a local GGUF path into that profile or add other models. Configure context size and GPU layers, then choose **Start local engine**. The local API listens on `127.0.0.1:8080`. Backend stdout/stderr is captured in FlowState's user log directory so startup failures can be investigated.
 
 FlowState never downloads model weights silently. You choose the model file and retain control over its source and license.
 
