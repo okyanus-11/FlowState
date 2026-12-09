@@ -1,8 +1,6 @@
 """Lightweight local system telemetry for the FlowState status panel."""
 from __future__ import annotations
 
-import os
-
 
 def system_snapshot() -> dict[str, str]:
     snapshot = {"cpu_percent": "n/a", "memory_percent": "n/a",
