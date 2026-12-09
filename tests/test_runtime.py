@@ -24,7 +24,7 @@ def test_runtime_starts_and_stops_managed_process(tmp_path, monkeypatch):
     model = tmp_path / "tiny.gguf"
     model.write_bytes(b"placeholder")
     fake_server = tmp_path / "llama-server"
-    fake_server.write_text("#!/bin/sh\nsleep 30\n")
+    fake_server.write_text("#!/bin/sh\nexec /bin/sleep 30\n")
     fake_server.chmod(0o755)
 
     manager = LlamaServerManager()
