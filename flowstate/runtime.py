@@ -63,6 +63,9 @@ class LlamaServerManager:
     def stop(self) -> None:
         if not self.is_running():
             self.process = None
+            if self._log_handle:
+                self._log_handle.close()
+                self._log_handle = None
             return
         assert self.process is not None
         self.process.terminate()
