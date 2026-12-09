@@ -75,3 +75,43 @@ def test_agent_runner_emits_progress_events(tmp_path):
     assert events[0].startswith("Agent started")
     assert any(event.startswith("Tool · list_files") for event in events)
     assert events[-1] == "Agent finished"
+
+
+def test_agent_blocks_writing_secret_files(tmp_path):
+    tools = AgentTools(Workspace(tmp_path))
+    result = tools.execute("write_file", {"path": ".env", "content": "TOKEN=unsafe"})
+    assert "Writing credential or secret files is blocked" in result
+    assert not (tmp_path / ".env").exists()
+
+
+def test_agent_preserves_prior_conversation_context(tmp_path):
+    captured = []
+
+    class FakeClient:
+        def complete_chat(self, model, messages, **kwargs):
+            captured.extend(messages)
+            return '{"type":"final","content":"Continued."}'
+
+    runner = AgentRunner(FakeClient(), Workspace(tmp_path))
+    result = runner.run_task(
+        "test-model",
+        "Continue implementing the feature",
+        context_messages=[
+            {"role": "user", "content": "We are building a parser."},
+            {"role": "assistant", "content": "I added tokenization."},
+        ],
+    )
+    assert result == "Continued."
+    assert captured[1]["content"] == "We are building a parser."
+    assert captured[2]["content"] == "I added tokenization."
+    assert captured[3]["content"] == "Continue implementing the feature"
+
+
+def test_agent_hides_sensitive_directories(tmp_path):
+    private = tmp_path / ".ssh"
+    private.mkdir()
+    (private / "id_ed25519").write_text("private")
+    tools = AgentTools(Workspace(tmp_path))
+    assert ".ssh" not in tools.list_files()
+    result = tools.execute("read_file", {"path": ".ssh/id_ed25519"})
+    assert "credential or secret files is blocked" in result
