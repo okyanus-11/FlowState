@@ -1,6 +1,8 @@
 """Native FlowState window and dark desktop theme."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import time
 from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
 from PySide6.QtGui import QFont
@@ -12,6 +14,8 @@ from flowstate.models import ModelRegistry
 from flowstate.model_dialog import ModelManagerDialog
 from flowstate.runtime import LlamaServerManager, RuntimeErrorFlowState
 from flowstate.telemetry import system_snapshot
+from flowstate.indexer import ProjectIndexer
+from flowstate.context import build_project_context
 
 STYLESHEET = """
 QWidget { background:#101116; color:#e8e9f1; font-family:Inter,sans-serif; font-size:13px; }
@@ -47,6 +51,26 @@ class Worker(QObject):
             self.done.emit()
         except InferenceError as exc:
             self.error.emit(str(exc))
+
+
+class IndexWorker(QObject):
+    indexed = Signal(int)
+    error = Signal(str)
+
+    def __init__(self, root: str):
+        super().__init__()
+        self.root = root
+
+    def run(self):
+        indexer = None
+        try:
+            indexer = ProjectIndexer(self.root)
+            self.indexed.emit(indexer.index())
+        except Exception as exc:
+            self.error.emit(str(exc))
+        finally:
+            if indexer:
+                indexer.close()
 
 
 class SettingsDialog(QDialog):
@@ -96,6 +120,8 @@ class MainWindow(QMainWindow):
         self.config = config
         self.model_registry = ModelRegistry()
         self.runtime_manager = LlamaServerManager()
+        self.project_indexer = None
+        self.index_thread = None
         self.history = []
         self.thread = None
         self.streamed = ""
@@ -139,6 +165,9 @@ class MainWindow(QMainWindow):
         self.model_label.setWordWrap(True)
         self.model_label.setObjectName("Muted")
         side.addWidget(self.model_label)
+        self.index_button = QPushButton("⌕  Index workspace")
+        self.index_button.clicked.connect(self.index_workspace)
+        side.addWidget(self.index_button)
         models = QPushButton("▦  Models")
         models.clicked.connect(self.open_models)
         side.addWidget(models)
@@ -199,6 +228,40 @@ class MainWindow(QMainWindow):
             original(event)
         return handler
 
+
+    def index_workspace(self):
+        workspace = Path(self.config.workspace).expanduser()
+        if not workspace.is_dir():
+            self.statusBar().showMessage("Choose an existing project directory in Settings")
+            return
+        if self.index_thread and self.index_thread.isRunning():
+            return
+        self.index_button.setEnabled(False)
+        self.statusBar().showMessage("Indexing project files locally…")
+        self.index_thread = QThread(self)
+        self.index_worker = IndexWorker(str(workspace))
+        self.index_worker.moveToThread(self.index_thread)
+        self.index_thread.started.connect(self.index_worker.run)
+        self.index_worker.indexed.connect(self._index_finished)
+        self.index_worker.error.connect(self._index_failed)
+        self.index_worker.indexed.connect(self.index_thread.quit)
+        self.index_worker.error.connect(self.index_thread.quit)
+        self.index_thread.finished.connect(self.index_worker.deleteLater)
+        self.index_thread.start()
+
+    def _index_finished(self, count: int):
+        if self.project_indexer:
+            self.project_indexer.close()
+        self.project_indexer = ProjectIndexer(self.config.workspace)
+        self.index_button.setEnabled(True)
+        self.statusBar().showMessage(
+            f"Indexed {count} source files · repository context enabled"
+        )
+
+    def _index_failed(self, message: str):
+        self.index_button.setEnabled(True)
+        self.statusBar().showMessage(f"Indexing failed: {message}")
+
     def refresh_telemetry(self):
         data = system_snapshot()
         self.telemetry_label.setText(
@@ -243,6 +306,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.runtime_manager.stop()
+        if self.project_indexer:
+            self.project_indexer.close()
+            self.project_indexer = None
         super().closeEvent(event)
 
     def open_models(self):
@@ -255,9 +321,13 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Model profile selected · start its local backend to chat")
 
     def open_settings(self):
+        previous_workspace = self.config.workspace
         dialog = SettingsDialog(self.config, self)
         if dialog.exec():
             dialog.save_config()
+            if self.config.workspace != previous_workspace and self.project_indexer:
+                self.project_indexer.close()
+                self.project_indexer = None
             self.workspace_label.setText(self.config.workspace)
             self.model_label.setText("MODEL  ·  " + self.config.model_name)
             self.statusBar().showMessage("Settings saved")
@@ -275,9 +345,14 @@ class MainWindow(QMainWindow):
         self.streamed = ""
         self.generation_started = time.perf_counter()
         self.thread = QThread(self)
+        messages = list(self.history)
+        if self.project_indexer:
+            project_context = build_project_context(self.project_indexer, prompt)
+            if project_context:
+                messages = [{"role": "system", "content": project_context}] + messages
         self.worker = Worker(
             LocalLLMClient(self.config.api_base_url), self.config.model_name,
-            list(self.history), self.config.temperature, self.config.max_tokens
+            messages, self.config.temperature, self.config.max_tokens
         )
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
