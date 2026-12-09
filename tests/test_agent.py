@@ -38,3 +38,11 @@ def test_agent_runner_returns_local_model_final_answer(tmp_path):
 
     runner = AgentRunner(FakeClient(), Workspace(tmp_path))
     assert runner.run_task("test-model", "Do a tiny task") == "Task complete."
+
+
+def test_agent_blocks_secret_file_reads(tmp_path):
+    (tmp_path / ".env").write_text("API_KEY=private")
+    tools = AgentTools(Workspace(tmp_path))
+    result = tools.execute("read_file", {"path": ".env"})
+    assert "credential or secret files is blocked" in result
+    assert ".env" not in tools.list_files()
