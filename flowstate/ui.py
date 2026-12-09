@@ -331,7 +331,14 @@ class MainWindow(QMainWindow):
         else:
             self.engine_button.setEnabled(True)
             self.stop_engine_button.setEnabled(False)
-            self.statusBar().showMessage("llama-server exited during startup; check model and llama.cpp")
+            log_tail = self.runtime_manager.read_log_tail()
+            self.statusBar().showMessage(
+                f"llama-server exited · logs: {self.runtime_manager.log_path}"
+            )
+            if log_tail:
+                self.transcript.appendPlainText(
+                    "\\n[llama-server startup log, latest output]\\n" + log_tail
+                )
 
     def stop_engine(self):
         self.runtime_manager.stop()
