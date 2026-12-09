@@ -60,6 +60,15 @@ class LlamaServerManager:
                 self._log_handle = None
             raise RuntimeErrorFlowState(f"Could not start llama-server: {exc}") from exc
 
+    def read_log_tail(self, max_chars: int = 5000) -> str:
+        """Return a bounded tail of the backend log for startup diagnostics."""
+        try:
+            if not self.log_path.is_file():
+                return ""
+            return self.log_path.read_text(encoding="utf-8", errors="replace")[-max(1, max_chars):]
+        except OSError:
+            return ""
+
     def is_running(self) -> bool:
         return self.process is not None and self.process.poll() is None
 
