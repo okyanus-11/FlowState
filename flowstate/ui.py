@@ -8,7 +8,7 @@ from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLayout,
     QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
-    QSpinBox, QDoubleSpinBox, QVBoxLayout, QWidget)
+    QSpinBox, QDoubleSpinBox, QVBoxLayout, QWidget, QCheckBox)
 from flowstate.engine import LocalLLMClient, InferenceError
 from flowstate.models import ModelRegistry
 from flowstate.model_dialog import ModelManagerDialog
@@ -16,6 +16,8 @@ from flowstate.runtime import LlamaServerManager, RuntimeErrorFlowState
 from flowstate.telemetry import system_snapshot
 from flowstate.indexer import ProjectIndexer
 from flowstate.context import build_project_context
+from flowstate.agent import AgentRunner
+from flowstate.workspace import Workspace
 
 STYLESHEET = """
 QWidget { background:#101116; color:#e8e9f1; font-family:Inter,sans-serif; font-size:13px; }
@@ -50,6 +52,26 @@ class Worker(QObject):
                 self.token.emit(part)
             self.done.emit()
         except InferenceError as exc:
+            self.error.emit(str(exc))
+
+
+class AgentWorker(QObject):
+    done = Signal(str)
+    error = Signal(str)
+
+    def __init__(self, client, model, workspace, task, temperature, max_tokens):
+        super().__init__()
+        self.args = (client, model, workspace, task, temperature, max_tokens)
+
+    def run(self):
+        try:
+            client, model, workspace, task, temperature, max_tokens = self.args
+            runner = AgentRunner(client, Workspace(workspace), max_steps=16)
+            result = runner.run_task(
+                model, task, temperature=temperature, max_tokens=max_tokens
+            )
+            self.done.emit(result)
+        except Exception as exc:
             self.error.emit(str(exc))
 
 
@@ -198,6 +220,9 @@ class MainWindow(QMainWindow):
             "Welcome to FlowState. Configure your local inference server in Settings to begin."
         )
         col.addWidget(self.transcript, 1)
+        self.agent_mode = QCheckBox("Agent mode · can edit workspace files and run tests")
+        self.agent_mode.setToolTip("Autonomous changes are restricted to the selected workspace. No arbitrary shell is exposed.")
+        col.addWidget(self.agent_mode)
         self.prompt = QPlainTextEdit()
         self.prompt.setFixedHeight(100)
         self.prompt.setPlaceholderText("Ask FlowState to explain, design, or work on code…")
@@ -350,9 +375,29 @@ class MainWindow(QMainWindow):
             project_context = build_project_context(self.project_indexer, prompt)
             if project_context:
                 messages = [{"role": "system", "content": project_context}] + messages
+        client = LocalLLMClient(self.config.api_base_url)
+        if self.agent_mode.isChecked():
+            workspace = Path(self.config.workspace).expanduser()
+            if not workspace.is_dir():
+                self._failed("Choose an existing workspace directory in Settings before enabling Agent mode.")
+                return
+            self.worker = AgentWorker(
+                client, self.config.model_name, str(workspace), prompt,
+                self.config.temperature, self.config.max_tokens
+            )
+            self.worker.moveToThread(self.thread)
+            self.thread.started.connect(self.worker.run)
+            self.worker.done.connect(self._agent_finished)
+            self.worker.error.connect(self._failed)
+            self.worker.done.connect(self.thread.quit)
+            self.worker.error.connect(self.thread.quit)
+            self.thread.finished.connect(self.worker.deleteLater)
+            self.thread.start()
+            self.statusBar().showMessage("Agent working · inspecting, editing, and testing locally…")
+            return
         self.worker = Worker(
-            LocalLLMClient(self.config.api_base_url), self.config.model_name,
-            messages, self.config.temperature, self.config.max_tokens
+            client, self.config.model_name, messages,
+            self.config.temperature, self.config.max_tokens
         )
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
@@ -385,6 +430,12 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Ready · ~{estimated_tokens / elapsed:.1f} estimated tokens/sec"
         )
+
+    def _agent_finished(self, summary):
+        self.transcript.appendPlainText(summary + "\n")
+        self.history.append({"role": "assistant", "content": summary})
+        self._restore_send()
+        self.statusBar().showMessage("Agent task finished · inspect workspace changes")
 
     def _failed(self, message):
         self.transcript.appendPlainText("\n[Local inference error] " + message)
