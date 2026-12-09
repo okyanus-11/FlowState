@@ -118,7 +118,7 @@ class AgentTools:
             raise AgentError(f"Unknown or disallowed tool: {name}")
         try:
             return allowed[name]()
-        except (KeyError, TypeError, ValueError, WorkspaceError) as exc:
+        except (AgentError, KeyError, TypeError, ValueError, WorkspaceError) as exc:
             return f"Tool error: {exc}"
 
 
