@@ -111,9 +111,15 @@ class AgentTools:
         try:
             result = subprocess.run(
                 ["git", "diff", "--no-ext-diff", "--",
-                 ".", ":(exclude)**/.env*", ":(exclude)**/*.pem",
-                 ":(exclude)**/*.key", ":(exclude)**/credentials.json",
-                 ":(exclude)**/secrets.json"],
+                 ".", ":(exclude)**/.env*", ":(exclude)**/.npmrc",
+                 ":(exclude)**/.pypirc", ":(exclude)**/.netrc",
+                 ":(exclude)**/*.pem", ":(exclude)**/*.key",
+                 ":(exclude)**/*.p12", ":(exclude)**/*.pfx",
+                 ":(exclude)**/*.crt", ":(exclude)**/*.cer",
+                 ":(exclude)**/*.der", ":(exclude)**/credentials.json",
+                 ":(exclude)**/secrets.json", ":(exclude)**/.ssh/**",
+                 ":(exclude)**/.aws/**", ":(exclude)**/.gnupg/**",
+                 ":(exclude)**/.kube/**"],
                 cwd=self.workspace.root, capture_output=True, text=True,
                 timeout=15, check=False,
             )
