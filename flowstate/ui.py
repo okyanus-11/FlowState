@@ -60,19 +60,25 @@ class AgentWorker(QObject):
     done = Signal(str)
     error = Signal(str)
 
-    def __init__(self, client, model, workspace, task, temperature, max_tokens):
+    def __init__(self, client, model, workspace, task, temperature, max_tokens,
+                 context_messages=None):
         super().__init__()
-        self.args = (client, model, workspace, task, temperature, max_tokens)
+        self.args = (
+            client, model, workspace, task, temperature, max_tokens,
+            context_messages or [],
+        )
 
     def run(self):
         try:
-            client, model, workspace, task, temperature, max_tokens = self.args
+            (client, model, workspace, task, temperature, max_tokens,
+             context_messages) = self.args
             runner = AgentRunner(
                 client, Workspace(workspace), max_steps=16,
                 on_event=self.progress.emit,
             )
             result = runner.run_task(
-                model, task, temperature=temperature, max_tokens=max_tokens
+                model, task, temperature=temperature, max_tokens=max_tokens,
+                context_messages=context_messages,
             )
             self.done.emit(result)
         except Exception as exc:
@@ -334,6 +340,17 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Local model server stopped")
 
     def closeEvent(self, event):
+        active_threads = [
+            thread for thread in (self.thread, self.index_thread)
+            if thread is not None and thread.isRunning()
+        ]
+        if active_threads:
+            self.statusBar().showMessage(
+                "A background task is still running. Let it finish before closing FlowState."
+            )
+            event.ignore()
+            return
+        self.telemetry_timer.stop()
         self.runtime_manager.stop()
         if self.project_indexer:
             self.project_indexer.close()
@@ -387,7 +404,8 @@ class MainWindow(QMainWindow):
                 return
             self.worker = AgentWorker(
                 client, self.config.model_name, str(workspace), prompt,
-                self.config.temperature, self.config.max_tokens
+                self.config.temperature, self.config.max_tokens,
+                messages[:-1],
             )
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
