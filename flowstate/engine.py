@@ -26,12 +26,11 @@ def fit_messages_to_context(
     context_size = max(512, int(context_size))
     reserve = min(max(256, int(max_output_tokens)), max(256, context_size // 2))
     input_budget = max(256, context_size - reserve - 256)
-    system = next(
-        (item for item in messages if item.get("role") == "system"
-         and isinstance(item.get("content"), str)),
-        {"role": "system", "content": CODING_SYSTEM_PROMPT},
-    )
-    system_content = system["content"]
+    system_parts = [
+        item["content"] for item in messages
+        if item.get("role") == "system" and isinstance(item.get("content"), str)
+    ]
+    system_content = "\n\n".join(system_parts) or CODING_SYSTEM_PROMPT
     remaining_chars = input_budget * 4 - len(system_content)
     if remaining_chars < 0:
         system_content = system_content[:max(1024, input_budget * 3)]
