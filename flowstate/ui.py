@@ -1,0 +1,227 @@
+"""Native FlowState window and dark desktop theme."""
+from __future__ import annotations
+from PySide6.QtCore import QObject, QThread, Signal, Qt
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLayout,
+    QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
+    QSpinBox, QDoubleSpinBox, QVBoxLayout, QWidget)
+from flowstate.engine import LocalLLMClient, InferenceError
+
+STYLESHEET = """
+QWidget { background:#101116; color:#e8e9f1; font-family:Inter,sans-serif; font-size:13px; }
+QFrame#Sidebar { background:#151720; border-right:1px solid #292d3b; }
+QLabel#Brand { font-size:23px; font-weight:800; letter-spacing:2px; }
+QLabel#Muted { color:#9297aa; }
+QPushButton { background:#252a3a; border:1px solid #373d52; border-radius:8px; padding:9px 13px; }
+QPushButton:hover { border-color:#7770f5; background:#30364b; }
+QPushButton#Primary { background:#655cf6; border:0; color:white; font-weight:700; }
+QLineEdit,QPlainTextEdit,QSpinBox,QDoubleSpinBox { background:#151923; border:1px solid #30364a; border-radius:9px; padding:10px; }
+QStatusBar { background:#151720; color:#9297aa; border-top:1px solid #292d3b; }
+"""
+
+
+def apply_theme(app: QApplication) -> None:
+    app.setFont(QFont("Inter", 10))
+    app.setStyleSheet(STYLESHEET)
+
+
+class Worker(QObject):
+    token = Signal(str)
+    done = Signal()
+    error = Signal(str)
+
+    def __init__(self, client, model, messages, temperature, max_tokens):
+        super().__init__()
+        self.args = (client, model, messages, temperature, max_tokens)
+
+    def run(self):
+        try:
+            for part in self.args[0].stream_chat(*self.args[1:]):
+                self.token.emit(part)
+            self.done.emit()
+        except InferenceError as exc:
+            self.error.emit(str(exc))
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, config, parent=None):
+        super().__init__(parent)
+        self.config = config
+        self.setWindowTitle("FlowState Settings")
+        self.setMinimumWidth(470)
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        self.endpoint = QLineEdit(config.api_base_url)
+        self.model = QLineEdit(config.model_name)
+        self.workspace = QLineEdit(config.workspace)
+        self.temp = QDoubleSpinBox()
+        self.temp.setRange(0, 2)
+        self.temp.setSingleStep(0.05)
+        self.temp.setValue(config.temperature)
+        self.tokens = QSpinBox()
+        self.tokens.setRange(128, 32768)
+        self.tokens.setValue(config.max_tokens)
+        for label, widget in [
+            ("Local API endpoint", self.endpoint), ("Model identifier", self.model),
+            ("Workspace directory", self.workspace), ("Temperature", self.temp),
+            ("Maximum output tokens", self.tokens),
+        ]:
+            form.addRow(label, widget)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def save_config(self):
+        self.config.api_base_url = self.endpoint.text().strip().rstrip("/")
+        self.config.model_name = self.model.text().strip()
+        self.config.workspace = self.workspace.text().strip()
+        self.config.temperature = self.temp.value()
+        self.config.max_tokens = self.tokens.value()
+        self.config.save()
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, config):
+        super().__init__()
+        self.config = config
+        self.history = []
+        self.thread = None
+        self.streamed = ""
+        self.setWindowTitle("FlowState")
+        self.resize(1240, 800)
+        self.setMinimumSize(900, 600)
+
+        root = QWidget()
+        row = QHBoxLayout(root)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+
+        sidebar = QFrame()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(230)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(20, 25, 20, 20)
+        brand = QLabel("FLOWSTATE")
+        brand.setObjectName("Brand")
+        side.addWidget(brand)
+        tagline = QLabel("LOCAL AI WORKSPACE")
+        tagline.setObjectName("Muted")
+        side.addWidget(tagline)
+        side.addSpacing(30)
+        section = QLabel("ACTIVE WORKSPACE")
+        section.setObjectName("Muted")
+        side.addWidget(section)
+        self.workspace_label = QLabel(config.workspace)
+        self.workspace_label.setWordWrap(True)
+        side.addWidget(self.workspace_label)
+        side.addStretch()
+        self.model_label = QLabel("MODEL  ·  " + config.model_name)
+        self.model_label.setWordWrap(True)
+        self.model_label.setObjectName("Muted")
+        side.addWidget(self.model_label)
+        settings = QPushButton("⚙  Settings")
+        settings.clicked.connect(self.open_settings)
+        side.addWidget(settings)
+
+        content = QWidget()
+        col = QVBoxLayout(content)
+        col.setContentsMargins(30, 26, 30, 22)
+        col.setSpacing(14)
+        title = QLabel("Local coding intelligence")
+        title.setStyleSheet("font-size:26px;font-weight:750;")
+        col.addWidget(title)
+        subtitle = QLabel("Your models. Your machine. Your code.")
+        subtitle.setObjectName("Muted")
+        col.addWidget(subtitle)
+        self.transcript = QPlainTextEdit()
+        self.transcript.setReadOnly(True)
+        self.transcript.setPlaceholderText(
+            "Welcome to FlowState. Configure your local inference server in Settings to begin."
+        )
+        col.addWidget(self.transcript, 1)
+        self.prompt = QPlainTextEdit()
+        self.prompt.setFixedHeight(100)
+        self.prompt.setPlaceholderText("Ask FlowState to explain, design, or work on code…")
+        col.addWidget(self.prompt)
+        self.send = QPushButton("Send  ↗")
+        self.send.setObjectName("Primary")
+        self.send.setFixedWidth(120)
+        self.send.clicked.connect(self.send_prompt)
+        col.addWidget(self.send, alignment=Qt.AlignmentFlag.AlignRight)
+
+        row.addWidget(sidebar)
+        row.addWidget(content, 1)
+        self.setCentralWidget(root)
+        self.statusBar().showMessage("Offline-first · Waiting for local inference server")
+        self.prompt.keyPressEvent = self._key_handler(self.prompt.keyPressEvent)
+
+    def _key_handler(self, original):
+        def handler(event):
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not (
+                event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            ):
+                self.send_prompt()
+                return
+            original(event)
+        return handler
+
+    def open_settings(self):
+        dialog = SettingsDialog(self.config, self)
+        if dialog.exec():
+            dialog.save_config()
+            self.workspace_label.setText(self.config.workspace)
+            self.model_label.setText("MODEL  ·  " + self.config.model_name)
+            self.statusBar().showMessage("Settings saved")
+
+    def send_prompt(self):
+        prompt = self.prompt.toPlainText().strip()
+        if not prompt or (self.thread and self.thread.isRunning()):
+            return
+        self.prompt.clear()
+        self.transcript.appendPlainText("YOU\n" + prompt + "\n")
+        self.history.append({"role": "user", "content": prompt})
+        self.transcript.appendPlainText("FLOWSTATE\n")
+        self.send.setEnabled(False)
+        self.send.setText("Thinking…")
+        self.streamed = ""
+        self.thread = QThread(self)
+        self.worker = Worker(
+            LocalLLMClient(self.config.api_base_url), self.config.model_name,
+            list(self.history), self.config.temperature, self.config.max_tokens
+        )
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.token.connect(self._token)
+        self.worker.done.connect(self._finished)
+        self.worker.error.connect(self._failed)
+        self.worker.done.connect(self.thread.quit)
+        self.worker.error.connect(self.thread.quit)
+        self.thread.finished.connect(self.worker.deleteLater)
+        self.thread.start()
+        self.statusBar().showMessage("Generating locally…")
+
+    def _token(self, text):
+        self.streamed += text
+        cursor = self.transcript.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText(text)
+        self.transcript.setTextCursor(cursor)
+
+    def _finished(self):
+        if self.streamed:
+            self.history.append({"role": "assistant", "content": self.streamed})
+        self._restore_send()
+        self.statusBar().showMessage("Ready · Local inference")
+
+    def _failed(self, message):
+        self.transcript.appendPlainText("\n[Local inference error] " + message)
+        self._restore_send()
+        self.statusBar().showMessage("Local inference unavailable")
+
+    def _restore_send(self):
+        self.send.setEnabled(True)
+        self.send.setText("Send  ↗")
