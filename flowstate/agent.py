@@ -251,8 +251,8 @@ class AgentRunner:
                     messages.append({"role": "assistant", "content": response})
                     messages.append({
                         "role": "user",
-                        "content": "Required post-edit test run:\\n" + result
-                                   + "\\nRepair failures if possible, then finish.",
+                        "content": "Required post-edit test run:\n" + result
+                                   + "\nRepair failures if possible, then finish.",
                     })
                     continue
                 if self.tools.write_revision > self.tools.diff_revision:
@@ -261,15 +261,15 @@ class AgentRunner:
                     messages.append({"role": "assistant", "content": response})
                     messages.append({
                         "role": "user",
-                        "content": "Required post-edit diff review:\\n" + result
-                                   + "\\nReview these changes, then finish.",
+                        "content": "Required post-edit diff review:\n" + result
+                                   + "\nReview these changes, then finish.",
                     })
                     continue
                 self._emit("Agent finished")
                 if self.tools.write_revision and self.tools.tests_passed is False:
                     summary += (
-                        "\\n\\nVerification did not pass. Review the test output "
-                        "and workspace changes before keeping this work.\\n"
+                        "\n\nVerification did not pass. Review the test output "
+                        "and workspace changes before keeping this work.\n"
                         + self.tools.last_test_result[-4000:]
                     )
                 return summary
