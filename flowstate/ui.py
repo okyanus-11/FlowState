@@ -1,6 +1,6 @@
 """Native FlowState window and dark desktop theme."""
 from __future__ import annotations
-from PySide6.QtCore import QObject, QThread, Signal, Qt
+from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLayout,
     QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLay
 from flowstate.engine import LocalLLMClient, InferenceError
 from flowstate.models import ModelRegistry
 from flowstate.model_dialog import ModelManagerDialog
+from flowstate.runtime import LlamaServerManager, RuntimeErrorFlowState
 
 STYLESHEET = """
 QWidget { background:#101116; color:#e8e9f1; font-family:Inter,sans-serif; font-size:13px; }
@@ -91,6 +92,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.config = config
         self.model_registry = ModelRegistry()
+        self.runtime_manager = LlamaServerManager()
         self.history = []
         self.thread = None
         self.streamed = ""
@@ -129,6 +131,13 @@ class MainWindow(QMainWindow):
         models = QPushButton("▦  Models")
         models.clicked.connect(self.open_models)
         side.addWidget(models)
+        self.engine_button = QPushButton("▶  Start local engine")
+        self.engine_button.clicked.connect(self.start_engine)
+        side.addWidget(self.engine_button)
+        self.stop_engine_button = QPushButton("■  Stop engine")
+        self.stop_engine_button.clicked.connect(self.stop_engine)
+        self.stop_engine_button.setEnabled(False)
+        side.addWidget(self.stop_engine_button)
         settings = QPushButton("⚙  Settings")
         settings.clicked.connect(self.open_settings)
         side.addWidget(settings)
@@ -174,6 +183,43 @@ class MainWindow(QMainWindow):
                 return
             original(event)
         return handler
+
+    def start_engine(self):
+        profile = self.model_registry.get_default()
+        if not profile.model_path:
+            self.statusBar().showMessage("Add a GGUF model in Models before starting the engine")
+            return
+        try:
+            self.runtime_manager.start(
+                profile.model_path,
+                context_size=profile.context_size,
+                gpu_layers=profile.gpu_layers,
+            )
+        except (RuntimeErrorFlowState, ValueError) as exc:
+            self.statusBar().showMessage(str(exc))
+            return
+        self.engine_button.setEnabled(False)
+        self.stop_engine_button.setEnabled(True)
+        self.statusBar().showMessage("Starting local model server…")
+        QTimer.singleShot(1200, self._check_engine_start)
+
+    def _check_engine_start(self):
+        if self.runtime_manager.is_running():
+            self.statusBar().showMessage("Local engine running · 127.0.0.1:8080")
+        else:
+            self.engine_button.setEnabled(True)
+            self.stop_engine_button.setEnabled(False)
+            self.statusBar().showMessage("llama-server exited during startup; check model and llama.cpp")
+
+    def stop_engine(self):
+        self.runtime_manager.stop()
+        self.engine_button.setEnabled(True)
+        self.stop_engine_button.setEnabled(False)
+        self.statusBar().showMessage("Local model server stopped")
+
+    def closeEvent(self, event):
+        self.runtime_manager.stop()
+        super().closeEvent(event)
 
     def open_models(self):
         dialog = ModelManagerDialog(self.model_registry, self)
