@@ -13,7 +13,7 @@ depends=(
   'python-platformdirs'
   'python-psutil'
 )
-makedepends=('git' 'python-build' 'python-installer' 'python-wheel')
+makedepends=('git' 'python-build' 'python-installer' 'python-wheel' 'python-setuptools')
 checkdepends=('python-pytest' 'python-pytest-qt')
 source=("git+https://github.com/okyanus-11/FlowState.git#branch=main")
 sha256sums=('SKIP')
