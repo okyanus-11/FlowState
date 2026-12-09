@@ -91,13 +91,34 @@ class AgentTools:
     def git_diff(self) -> str:
         try:
             result = subprocess.run(
-                ["git", "diff", "--no-ext-diff", "--"],
+                ["git", "diff", "--no-ext-diff", "--",
+                 ".", ":(exclude)**/.env*", ":(exclude)**/*.pem",
+                 ":(exclude)**/*.key", ":(exclude)**/credentials.json",
+                 ":(exclude)**/secrets.json"],
                 cwd=self.workspace.root, capture_output=True, text=True,
                 timeout=15, check=False,
             )
             if result.returncode:
                 return result.stderr[:4000]
-            return result.stdout[-20000:] or "(working tree diff is empty)"
+            sections = [result.stdout] if result.stdout else []
+            untracked = subprocess.run(
+                ["git", "ls-files", "--others", "--exclude-standard"],
+                cwd=self.workspace.root, capture_output=True, text=True,
+                timeout=10, check=False,
+            )
+            remaining = 12000
+            for relative in untracked.stdout.splitlines():
+                path = Path(relative)
+                if self._is_sensitive(path) or remaining <= 0:
+                    continue
+                try:
+                    content = self.workspace.read_text(relative, max_bytes=100_000)
+                except (OSError, ValueError, WorkspaceError):
+                    continue
+                excerpt = content[:remaining]
+                sections.append(f"UNTRACKED FILE: {relative}\\n{excerpt}")
+                remaining -= len(excerpt)
+            return "\\n\\n".join(sections)[-24000:] or "(working tree diff is empty)"
         except (FileNotFoundError, subprocess.TimeoutExpired):
             return "Git is unavailable or the diff timed out."
 
