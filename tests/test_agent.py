@@ -46,3 +46,10 @@ def test_agent_blocks_secret_file_reads(tmp_path):
     result = tools.execute("read_file", {"path": ".env"})
     assert "credential or secret files is blocked" in result
     assert ".env" not in tools.list_files()
+
+
+def test_agent_action_parser_tolerates_short_preamble():
+    action = AgentRunner.parse_action(
+        'Next step: {"type":"final","content":"All set."}'
+    )
+    assert action["content"] == "All set."
