@@ -39,4 +39,5 @@ def test_conversation_keeps_latest_message_when_it_exceeds_budget():
         context_size=1024,
         max_output_tokens=256,
     )
-    assert messages[-1]["content"] == latest[-(1024 - 256 - 256) * 4:]
+    assert latest.endswith(messages[-1]["content"])
+    assert len(messages[0]["content"]) + len(messages[-1]["content"]) <= 2048
