@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from flowstate.workspace import Workspace, WorkspaceError
 
@@ -159,10 +159,16 @@ Never claim tests passed unless run_tests returned exit code 0.
 class AgentRunner:
     """Bounded observe-plan-act-test loop powered by a local model."""
 
-    def __init__(self, client, workspace: Workspace, max_steps: int = 16):
+    def __init__(self, client, workspace: Workspace, max_steps: int = 16,
+                 on_event: Callable[[str], None] | None = None):
         self.client = client
         self.tools = AgentTools(workspace)
         self.max_steps = max(1, min(max_steps, 30))
+        self.on_event = on_event
+
+    def _emit(self, message: str) -> None:
+        if self.on_event:
+            self.on_event(message)
 
     @staticmethod
     def parse_action(content: str) -> dict[str, Any]:
@@ -185,24 +191,30 @@ class AgentRunner:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": task},
         ]
+        self._emit("Agent started · inspecting the selected workspace")
         for step in range(self.max_steps):
+            self._emit(f"Thinking · step {step + 1}/{self.max_steps}")
             response = self.client.complete_chat(
                 model, messages, temperature=temperature, max_tokens=max_tokens
             )
             action = self.parse_action(response)
             if action["type"] == "final":
+                self._emit("Agent finished")
                 return str(action.get("content", "Task finished without a summary."))
             name = str(action.get("name", ""))
             arguments = action.get("arguments", {})
             if not isinstance(arguments, dict):
                 arguments = {}
+            self._emit(f"Tool · {name}")
             result = self.tools.execute(name, arguments)
+            self._emit(f"Tool completed · {name}")
             messages.append({"role": "assistant", "content": response})
             messages.append({
                 "role": "user",
                 "content": f"Tool result for {name}:\n{result[:18000]}\n"
                            f"Continue the task. Step {step + 1}/{self.max_steps}.",
             })
+        self._emit("Agent reached its step limit")
         return (
             f"Stopped after reaching the {self.max_steps}-step limit. "
             "Review the workspace diff before continuing with a narrower task."
