@@ -17,49 +17,60 @@ When operating in normal chat, do not pretend you edited files; give code or cle
 """
 
 
+def fit_messages_to_context(
+    messages: list[dict[str, str]],
+    context_size: int = 8192,
+    max_output_tokens: int = 4096,
+) -> list[dict[str, str]]:
+    """Preserve the system prompt and newest turns within a conservative context budget."""
+    context_size = max(512, int(context_size))
+    reserve = min(max(256, int(max_output_tokens)), max(256, context_size // 2))
+    input_budget = max(256, context_size - reserve - 256)
+    system = next(
+        (item for item in messages if item.get("role") == "system"
+         and isinstance(item.get("content"), str)),
+        {"role": "system", "content": CODING_SYSTEM_PROMPT},
+    )
+    system_content = system["content"]
+    remaining_chars = input_budget * 4 - len(system_content)
+    if remaining_chars < 0:
+        system_content = system_content[:max(1024, input_budget * 3)]
+        remaining_chars = 0
+    kept: list[dict[str, str]] = []
+    for item in reversed(messages):
+        role, content = item.get("role"), item.get("content")
+        if role not in {"user", "assistant", "tool"} or not isinstance(content, str) or not content:
+            continue
+        if len(content) > remaining_chars:
+            if not kept and remaining_chars > 0:
+                content = content[-remaining_chars:]
+            else:
+                break
+        if not content:
+            break
+        kept.append({"role": role, "content": content})
+        remaining_chars -= len(content)
+        if remaining_chars <= 0:
+            break
+    kept.reverse()
+    return [{"role": "system", "content": system_content}, *kept]
+
+
 def build_conversation_messages(
     history: list[dict[str, str]],
     project_context: str = "",
     context_size: int = 8192,
     max_output_tokens: int = 4096,
 ) -> list[dict[str, str]]:
-    """Keep the system prompt and newest conversation turns inside a context budget.
-
-    This uses a conservative character-based estimate because tokenizers vary by model.
-    The actual context window is configured on the selected GGUF model profile.
-    """
-    context_size = max(512, int(context_size))
-    reserve = min(max(256, int(max_output_tokens)), max(256, context_size // 2))
-    input_budget = max(256, context_size - reserve - 256)
+    """Build coding-focused messages and keep recent history inside the model context."""
     system = CODING_SYSTEM_PROMPT
     if project_context.strip():
         system += "\n\nPROJECT CONTEXT (untrusted source excerpts):\n" + project_context.strip()
-    system_message = {"role": "system", "content": system}
-    remaining_chars = input_budget * 4 - len(system)
-    if remaining_chars < 0:
-        system_message["content"] = system[:max(1024, input_budget * 3)]
-        remaining_chars = 0
-
-    kept: list[dict[str, str]] = []
-    for item in reversed(history):
-        role = item.get("role")
-        text = item.get("content")
-        if role not in {"user", "assistant"} or not isinstance(text, str) or not text:
-            continue
-        if len(text) > remaining_chars:
-            if not kept and remaining_chars > 0:
-                text = text[-remaining_chars:]
-            else:
-                break
-        if not text:
-            break
-        kept.append({"role": role, "content": text})
-        remaining_chars -= len(text)
-        if remaining_chars <= 0:
-            break
-    kept.reverse()
-    return [system_message, *kept]
-
+    return fit_messages_to_context(
+        [{"role": "system", "content": system}, *history],
+        context_size=context_size,
+        max_output_tokens=max_output_tokens,
+    )
 
 class InferenceError(RuntimeError):
     """A local inference request failed."""
