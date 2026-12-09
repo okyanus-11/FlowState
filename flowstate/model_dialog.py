@@ -46,8 +46,10 @@ class ModelManagerDialog(QDialog):
         actions = QHBoxLayout()
         self.add_button = QPushButton("＋ Add GGUF")
         self.default_button = QPushButton("Set as default")
+        self.save_button = QPushButton("Save profile settings")
         self.remove_button = QPushButton("Remove")
         actions.addWidget(self.add_button)
+        actions.addWidget(self.save_button)
         actions.addWidget(self.default_button)
         actions.addWidget(self.remove_button)
         actions.addStretch()
@@ -59,6 +61,7 @@ class ModelManagerDialog(QDialog):
 
         self.add_button.clicked.connect(self.add_profile)
         self.default_button.clicked.connect(self.set_default)
+        self.save_button.clicked.connect(self.save_profile)
         self.remove_button.clicked.connect(self.remove_profile)
         self.list.currentTextChanged.connect(self.show_profile)
         self.refresh()
@@ -108,6 +111,31 @@ class ModelManagerDialog(QDialog):
             self.refresh(profile.name)
         except ValueError as exc:
             QMessageBox.warning(self, "Cannot add model", str(exc))
+
+    def save_profile(self):
+        profile = self.selected_profile()
+        if not profile:
+            return
+        new_name = self.name.text().strip()
+        if not new_name:
+            QMessageBox.warning(self, "Invalid profile", "Profile name cannot be empty.")
+            return
+        if new_name != profile.name and new_name in self.registry.profiles:
+            QMessageBox.warning(self, "Duplicate profile", "That profile name already exists.")
+            return
+        del self.registry.profiles[profile.name]
+        profile.name = new_name
+        profile.model_path = self.path.text().strip()
+        profile.context_size = self.context.value()
+        profile.gpu_layers = self.gpu_layers.value()
+        try:
+            profile.validate()
+            self.registry.profiles[profile.name] = profile
+            self.registry.save()
+            self.refresh(profile.name)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Invalid profile", str(exc))
+            self.registry.profiles[profile.name] = profile
 
     def set_default(self):
         profile = self.selected_profile()
