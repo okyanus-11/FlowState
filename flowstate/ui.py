@@ -436,6 +436,10 @@ class MainWindow(QMainWindow):
             f"Ready · ~{estimated_tokens / elapsed:.1f} estimated tokens/sec"
         )
 
+    def _agent_progress(self, message):
+        self.transcript.appendPlainText("  " + message)
+        self.statusBar().showMessage(message)
+
     def _agent_finished(self, summary):
         self.transcript.appendPlainText(summary + "\n")
         self.history.append({"role": "assistant", "content": summary})
@@ -443,7 +447,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Agent task finished · inspect workspace changes")
 
     def _failed(self, message):
-        self.transcript.appendPlainText("\n[Local inference error] " + message)
+        self.transcript.appendPlainText("\n[FlowState error] " + message)
         self._restore_send()
         self.statusBar().showMessage("Local inference unavailable")
 
