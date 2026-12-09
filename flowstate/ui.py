@@ -9,6 +9,7 @@ from flowstate.engine import LocalLLMClient, InferenceError
 from flowstate.models import ModelRegistry
 from flowstate.model_dialog import ModelManagerDialog
 from flowstate.runtime import LlamaServerManager, RuntimeErrorFlowState
+from flowstate.telemetry import system_snapshot
 
 STYLESHEET = """
 QWidget { background:#101116; color:#e8e9f1; font-family:Inter,sans-serif; font-size:13px; }
@@ -123,6 +124,14 @@ class MainWindow(QMainWindow):
         self.workspace_label = QLabel(config.workspace)
         self.workspace_label.setWordWrap(True)
         side.addWidget(self.workspace_label)
+        side.addSpacing(18)
+        telemetry_title = QLabel("SYSTEM TELEMETRY")
+        telemetry_title.setObjectName("Muted")
+        side.addWidget(telemetry_title)
+        self.telemetry_label = QLabel("CPU · --\\nRAM · --\\nGPU · --")
+        self.telemetry_label.setObjectName("Muted")
+        self.telemetry_label.setWordWrap(True)
+        side.addWidget(self.telemetry_label)
         side.addStretch()
         self.model_label = QLabel("MODEL  ·  " + config.model_name)
         self.model_label.setWordWrap(True)
@@ -172,6 +181,10 @@ class MainWindow(QMainWindow):
         row.addWidget(content, 1)
         self.setCentralWidget(root)
         self.statusBar().showMessage("Offline-first · Waiting for local inference server")
+        self.telemetry_timer = QTimer(self)
+        self.telemetry_timer.timeout.connect(self.refresh_telemetry)
+        self.telemetry_timer.start(3000)
+        self.refresh_telemetry()
         self.prompt.keyPressEvent = self._key_handler(self.prompt.keyPressEvent)
 
     def _key_handler(self, original):
@@ -183,6 +196,15 @@ class MainWindow(QMainWindow):
                 return
             original(event)
         return handler
+
+    def refresh_telemetry(self):
+        data = system_snapshot()
+        self.telemetry_label.setText(
+            f"CPU  ·  {data['cpu_percent']}\\n"
+            f"RAM  ·  {data['memory_used_gib']}/{data['memory_total_gib']} GiB "
+            f"({data['memory_percent']})\\n"
+            f"GPU  ·  {data.get('gpu', 'unavailable')}"
+        )
 
     def start_engine(self):
         profile = self.model_registry.get_default()
