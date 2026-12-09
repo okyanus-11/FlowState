@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from flowstate.workspace import Workspace, WorkspaceError
+from flowstate.engine import fit_messages_to_context
 
 
 class AgentError(RuntimeError):
@@ -226,7 +227,8 @@ class AgentRunner:
 
     def run_task(self, model: str, task: str, temperature: float = 0.1,
                  max_tokens: int = 4096,
-                 context_messages: list[dict[str, str]] | None = None) -> str:
+                 context_messages: list[dict[str, str]] | None = None,
+                 context_size: int = 8192) -> str:
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         # Keep only a bounded, plain-text slice of the prior conversation.
         for item in (context_messages or [])[-12:]:
@@ -239,8 +241,11 @@ class AgentRunner:
         self._emit("Agent started · inspecting the selected workspace")
         for step in range(self.max_steps):
             self._emit(f"Thinking · step {step + 1}/{self.max_steps}")
+            bounded_messages = fit_messages_to_context(
+                messages, context_size=context_size, max_output_tokens=max_tokens
+            )
             response = self.client.complete_chat(
-                model, messages, temperature=temperature, max_tokens=max_tokens
+                model, bounded_messages, temperature=temperature, max_tokens=max_tokens
             )
             action = self.parse_action(response)
             if action["type"] == "final":
