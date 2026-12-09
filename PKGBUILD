@@ -39,4 +39,6 @@ package() {
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 packaging/arch/flowstate.desktop \
     "$pkgdir/usr/share/applications/flowstate.desktop"
+  install -Dm644 packaging/arch/flowstate.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/flowstate.svg"
 }
