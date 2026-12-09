@@ -115,3 +115,39 @@ def test_agent_hides_sensitive_directories(tmp_path):
     assert ".ssh" not in tools.list_files()
     result = tools.execute("read_file", {"path": ".ssh/id_ed25519"})
     assert "credential or secret files is blocked" in result
+
+
+def test_agent_forces_tests_and_diff_review_after_edits(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run_tests(self, timeout=180):
+        self.tested_revision = self.write_revision
+        self.tests_passed = True
+        self.last_test_result = "Exit code: 0\\n2 passed"
+        calls.append("tests")
+        return self.last_test_result
+
+    def fake_git_diff(self):
+        self.diff_revision = self.write_revision
+        calls.append("diff")
+        return "UNTRACKED FILE: created.py"
+
+    monkeypatch.setattr(AgentTools, "run_tests", fake_run_tests)
+    monkeypatch.setattr(AgentTools, "git_diff", fake_git_diff)
+
+    class FakeClient:
+        def __init__(self):
+            self.requests = 0
+
+        def complete_chat(self, *args, **kwargs):
+            self.requests += 1
+            if self.requests == 1:
+                return (
+                    '{"type":"tool","name":"write_file","arguments":'
+                    '{"path":"created.py","content":"VALUE = 1\\n"}}'
+                )
+            return '{"type":"final","content":"Implemented."}'
+
+    runner = AgentRunner(FakeClient(), Workspace(tmp_path))
+    assert runner.run_task("test-model", "Create a file") == "Implemented."
+    assert calls == ["tests", "diff"]
