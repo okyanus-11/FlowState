@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import time
 from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
@@ -9,7 +10,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLayout,
     QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
     QSpinBox, QDoubleSpinBox, QVBoxLayout, QWidget, QCheckBox)
-from flowstate.engine import LocalLLMClient, InferenceError
+from flowstate.engine import LocalLLMClient, InferenceError, build_conversation_messages
 from flowstate.models import ModelRegistry
 from flowstate.model_dialog import ModelManagerDialog
 from flowstate.runtime import LlamaServerManager, RuntimeErrorFlowState
@@ -48,7 +49,13 @@ class Worker(QObject):
 
     def run(self):
         try:
-            for part in self.args[0].stream_chat(*self.args[1:]):
+            client = self.args[0]
+            if not client.health():
+                raise InferenceError(
+                    f"No ready model server at {client.base_url}. "
+                    "Choose a GGUF in Models, click Start local engine, and wait for it to load."
+                )
+            for part in client.stream_chat(*self.args[1:]):
                 self.token.emit(part)
             self.done.emit()
         except InferenceError as exc:
@@ -309,36 +316,60 @@ class MainWindow(QMainWindow):
     def start_engine(self):
         profile = self.model_registry.get_default()
         if not profile.model_path:
-            self.statusBar().showMessage("Add a GGUF model in Models before starting the engine")
+            self.statusBar().showMessage(
+                "No GGUF is configured. Open Models and select the actual model file first."
+            )
             return
         try:
+            port = urlsplit(self.config.api_base_url).port or 8080
             self.runtime_manager.start(
                 profile.model_path,
+                port=port,
                 context_size=profile.context_size,
                 gpu_layers=profile.gpu_layers,
             )
         except (RuntimeErrorFlowState, ValueError) as exc:
             self.statusBar().showMessage(str(exc))
             return
+        self.engine_wait_started = time.monotonic()
         self.engine_button.setEnabled(False)
         self.stop_engine_button.setEnabled(True)
-        self.statusBar().showMessage("Starting local model server…")
-        QTimer.singleShot(1200, self._check_engine_start)
+        self.statusBar().showMessage(
+            f"Loading model · context {profile.context_size:,} · waiting for API readiness…"
+        )
+        QTimer.singleShot(500, self._check_engine_start)
 
     def _check_engine_start(self):
-        if self.runtime_manager.is_running():
-            self.statusBar().showMessage("Local engine running · 127.0.0.1:8080")
-        else:
+        if not self.runtime_manager.is_running():
             self.engine_button.setEnabled(True)
             self.stop_engine_button.setEnabled(False)
             log_tail = self.runtime_manager.read_log_tail()
             self.statusBar().showMessage(
-                f"llama-server exited · logs: {self.runtime_manager.log_path}"
+                f"llama-server exited · see {self.runtime_manager.log_path}"
             )
             if log_tail:
                 self.transcript.appendPlainText(
                     "\n[llama-server startup log, latest output]\n" + log_tail
                 )
+            return
+        client = LocalLLMClient(self.config.api_base_url)
+        if client.health():
+            self.statusBar().showMessage(
+                f"Model ready · {self.config.api_base_url} · send a message"
+            )
+            return
+        elapsed = time.monotonic() - self.engine_wait_started
+        if elapsed < 180:
+            self.statusBar().showMessage(
+                f"Loading model… {int(elapsed)}s elapsed. Large models can take a while."
+            )
+            QTimer.singleShot(1000, self._check_engine_start)
+            return
+        self.engine_button.setEnabled(True)
+        self.stop_engine_button.setEnabled(True)
+        self.statusBar().showMessage(
+            "Server process is alive but its API is not ready after 3 minutes. Check llama-server logs."
+        )
 
     def stop_engine(self):
         self.runtime_manager.stop()
@@ -398,11 +429,16 @@ class MainWindow(QMainWindow):
         self.streamed = ""
         self.generation_started = time.perf_counter()
         self.thread = QThread(self)
-        messages = list(self.history)
+        project_context = ""
         if self.project_indexer:
             project_context = build_project_context(self.project_indexer, prompt)
-            if project_context:
-                messages = [{"role": "system", "content": project_context}] + messages
+        profile = self.model_registry.get_default()
+        messages = build_conversation_messages(
+            self.history,
+            project_context=project_context,
+            context_size=profile.context_size,
+            max_output_tokens=self.config.max_tokens,
+        )
         client = LocalLLMClient(self.config.api_base_url)
         if self.agent_mode.isChecked():
             workspace = Path(self.config.workspace).expanduser()
