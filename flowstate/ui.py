@@ -56,6 +56,7 @@ class Worker(QObject):
 
 
 class AgentWorker(QObject):
+    progress = Signal(str)
     done = Signal(str)
     error = Signal(str)
 
@@ -66,7 +67,10 @@ class AgentWorker(QObject):
     def run(self):
         try:
             client, model, workspace, task, temperature, max_tokens = self.args
-            runner = AgentRunner(client, Workspace(workspace), max_steps=16)
+            runner = AgentRunner(
+                client, Workspace(workspace), max_steps=16,
+                on_event=self.progress.emit,
+            )
             result = runner.run_task(
                 model, task, temperature=temperature, max_tokens=max_tokens
             )
@@ -387,6 +391,7 @@ class MainWindow(QMainWindow):
             )
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
+            self.worker.progress.connect(self._agent_progress)
             self.worker.done.connect(self._agent_finished)
             self.worker.error.connect(self._failed)
             self.worker.done.connect(self.thread.quit)
