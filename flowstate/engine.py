@@ -14,6 +14,26 @@ class LocalLLMClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
+    def health(self) -> bool:
+        """Check llama-server's lightweight health endpoint."""
+        try:
+            response = httpx.get(
+                f"{self.base_url.rsplit('/v1', 1)[0]}/health", timeout=2.5
+            )
+            return response.is_success
+        except httpx.HTTPError:
+            return False
+
+    def available_models(self) -> list[dict]:
+        """Return model identifiers exposed by an OpenAI-compatible local server."""
+        try:
+            response = httpx.get(f"{self.base_url}/models", timeout=3.0)
+            response.raise_for_status()
+            payload = response.json()
+            return payload.get("data", []) if isinstance(payload, dict) else []
+        except (httpx.HTTPError, ValueError, TypeError):
+            return []
+
     def stream_chat(self, model: str, messages: list[dict[str, str]],
                     temperature: float = 0.2, max_tokens: int = 4096) -> Iterator[str]:
         payload = {"model": model, "messages": messages, "temperature": temperature,
