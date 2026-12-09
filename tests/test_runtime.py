@@ -19,3 +19,20 @@ def test_runtime_rejects_invalid_port(tmp_path, monkeypatch):
     monkeypatch.setattr(manager, "executable", lambda: "/usr/bin/true")
     with pytest.raises(ValueError, match="Port"):
         manager.start(str(model), port=70000)
+
+def test_runtime_starts_and_stops_managed_process(tmp_path, monkeypatch):
+    model = tmp_path / "tiny.gguf"
+    model.write_bytes(b"placeholder")
+    fake_server = tmp_path / "llama-server"
+    fake_server.write_text("#!/bin/sh\nsleep 30\n")
+    fake_server.chmod(0o755)
+
+    manager = LlamaServerManager()
+    manager.log_path = tmp_path / "llama-server.log"
+    monkeypatch.setattr(manager, "executable", lambda: str(fake_server))
+
+    manager.start(str(model), port=18080, context_size=2048, gpu_layers=0)
+    assert manager.is_running()
+    manager.stop()
+    assert not manager.is_running()
+    assert manager.log_path.exists()
