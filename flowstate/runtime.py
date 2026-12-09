@@ -27,6 +27,9 @@ class LlamaServerManager:
               gpu_layers: int = 0) -> None:
         if self.process and self.process.poll() is None:
             raise RuntimeErrorFlowState("A FlowState-managed model server is already running.")
+        if self._log_handle:
+            self._log_handle.close()
+            self._log_handle = None
         model = Path(model_path).expanduser().resolve()
         if not model.is_file() or model.suffix.lower() != ".gguf":
             raise RuntimeErrorFlowState("Select an existing GGUF model file.")
