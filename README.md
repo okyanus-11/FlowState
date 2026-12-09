@@ -2,64 +2,98 @@
 
 **A fully local AI coding workstation for Linux.**
 
-FlowState is a native desktop environment for running local language models and using them as repository-aware coding agents.
+FlowState is a native desktop app for running local language models and using them as repository-aware coding agents. Inference and project context stay on your machine.
 
-## Principles
+## What it does
 
-- **Local-first inference:** llama.cpp and GGUF are the first supported runtime path.
-- **Abliterated Qwen default:** the starter profile is Qwen3 Abliterated. Users provide their own compatible GGUF weights.
-- **Multi-model:** add and switch between local GGUF profiles.
-- **Offline runtime:** after setup, inference, settings, and model management do not require cloud services.
-- **Agent-ready foundation:** workspace-scoped filesystem primitives are in place; autonomous planning and execution are being developed.
-- **Native Linux UI:** built with PySide6.
+- **Local inference:** runs GGUF models through `llama.cpp`'s `llama-server`.
+- **Qwen3 Abliterated default:** the first-run model profile is Qwen3 Abliterated.
+- **Multi-model library:** add, configure, switch, and choose a default among local GGUF profiles.
+- **Native chat:** streams responses from a local OpenAI-compatible endpoint.
+- **Project awareness:** indexes source files locally with SQLite FTS5 and retrieves relevant snippets for chat.
+- **Autonomous agent:** can inspect a selected workspace, edit files, search source, run the fixed pytest command, and inspect Git changes.
+- **Recovery copies:** overwriting an existing file saves its previous contents under FlowState's user data directory before the atomic replacement.
+- **Hardware telemetry:** reports CPU and RAM, plus NVIDIA GPU utilization and VRAM when `nvidia-smi` is available.
+- **Offline-first:** no cloud API or account is required. Model weights are not bundled or silently downloaded.
 
-## Current implementation
+## Security boundaries
 
-- Native dark desktop application.
-- Streaming chat through a local OpenAI-compatible API.
-- Persistent application settings.
-- Model profile registry with a Qwen3 Abliterated default.
-- Native model library dialog for adding GGUF files and configuring context/GPU layers.
-- In-app start/stop controls for a local `llama-server`.
-- Live CPU, RAM, and NVIDIA GPU telemetry when supported by the host.
-- Captured backend output at the platform-specific FlowState log directory for troubleshooting.
-- SQLite FTS5 repository indexing with incremental updates and secret-file exclusions.
-- Bounded repository context retrieval injected into normal coding chats.
-- Optional autonomous agent mode with scoped file tools, fixed pytest execution, and Git diff inspection.
-- Initial pytest suite and GitHub Actions workflow.
+Agent mode is autonomous inside the selected workspace, but it is not an unrestricted shell agent.
+
+- It has a fixed tool allowlist; there is no arbitrary shell or command-execution tool.
+- Workspace paths are resolved and checked before file access.
+- Common credential files and private-key extensions are blocked from agent reads, writes, search results, and indexing.
+- Existing files are backed up before the agent replaces them.
+- The app will not close while an indexing or generation worker is still running; let the task finish first.
+- Review the workspace diff before keeping agent changes.
+
+The agent can run `python -m pytest -q` in the selected workspace when asked. Only use Agent mode on projects you trust, because tests and project code are still executable code.
 
 ## Requirements
 
-- Linux
+- Linux (Arch Linux is the primary packaging target)
 - Python 3.11+
-- `llama-server` from llama.cpp available on `PATH`
-- A compatible GGUF model file (not bundled)
+- `llama-server` from llama.cpp on `PATH`
+- A compatible GGUF model file
 
-## Run from source
+The Qwen3 Abliterated profile is pre-created and selected by default, but you must provide its GGUF file. FlowState does not redistribute model weights. Check the model publisher's license and download the GGUF from a source you trust.
+
+## Arch Linux
+
+### Install system dependencies
 
 ```bash
-python -m venv .venv
+sudo pacman -S --needed git python python-pyside6 python-httpx python-platformdirs python-psutil
+```
+
+Install llama.cpp using your preferred Arch package source and confirm `llama-server` is on `PATH`.
+
+### Run from source
+
+```bash
+git clone https://github.com/okyanus-11/FlowState.git
+cd FlowState
+python -m venv .venv --system-site-packages
 source .venv/bin/activate
-pip install -e ".[dev]"
+python -m pip install -e ".[dev]"
 flowstate
 ```
 
-Use **Index workspace** to build a local source index. Relevant snippets are retrieved for normal chat without uploading project files. Enable **Agent mode** when you want the model to make workspace-scoped edits and run pytest; the agent has no arbitrary shell tool and cannot read common credential files. Review its changes in Git before keeping them.\n\nOpen **Models** to add a GGUF model. The Qwen3 Abliterated profile is the default profile; paste a local GGUF path into that profile or add other models. Configure context size and GPU layers, then choose **Start local engine**. The local API listens on `127.0.0.1:8080`. Backend stdout/stderr is captured in FlowState's user log directory so startup failures can be investigated.
+### Build an Arch package
 
-FlowState never downloads model weights silently. You choose the model file and retain control over its source and license.
+Install the build dependencies, then run `makepkg` from the repository root:
+
+```bash
+sudo pacman -S --needed base-devel git python-build python-installer python-wheel python-setuptools python-pytest python-pytest-qt
+makepkg -si
+```
+
+The package installs the `flowstate` command and a desktop entry.
+
+## First launch
+
+1. Open **Models**.
+2. Select **Qwen3 Abliterated (default)** and choose its local GGUF file, or add another GGUF profile.
+3. Set the context size and GPU layer count for your hardware.
+4. Start the local engine.
+5. Select a project directory in **Settings** and use **Index workspace**.
+6. Chat normally, or enable **Agent mode** when you want FlowState to work on files.
+
+The local API listens on `127.0.0.1:8080` by default. Backend output is written to FlowState's user log directory.
 
 ## Hardware notes
 
-GPU offloading is configurable per profile. A model larger than available VRAM can use CPU/RAM offloading through llama.cpp, but generation speed and usable context depend heavily on system memory, memory bandwidth, quantization, and GPU layer count. Start conservatively and benchmark on the target machine.
+GPU offloading is configurable per profile. If a model does not fit in VRAM, llama.cpp can keep some layers in system RAM/CPU memory, but generation speed and usable context depend on model size, quantization, memory bandwidth, and available RAM. Start with conservative context and GPU-layer settings, then benchmark locally.
 
-## Roadmap
+## Development
 
-1. Native application foundation and local streaming chat.
-2. Multi-model profiles and llama.cpp lifecycle controls.
-3. Hardware telemetry, backend diagnostics, and model benchmarks.
-4. Expand the autonomous agent with progress reporting, patch review, and stronger recovery loops.
-5. Add syntax-aware retrieval, richer diagnostics, and model benchmarks.
-6. Arch Linux packaging and release automation.
+Run the test suite:
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest
+```
+
+GitHub Actions runs the tests on pushes and pull requests to `main`.
 
 ## License
 
