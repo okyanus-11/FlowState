@@ -155,9 +155,9 @@ class AgentTools:
                 except (OSError, ValueError, WorkspaceError):
                     continue
                 excerpt = content[:remaining]
-                sections.append(f"UNTRACKED FILE: {relative}\\n{excerpt}")
+                sections.append(f"UNTRACKED FILE: {relative}\n{excerpt}")
                 remaining -= len(excerpt)
-            return "\\n\\n".join(sections)[-24000:] or "(working tree diff is empty)"
+            return "\n\n".join(sections)[-24000:] or "(working tree diff is empty)"
         except (FileNotFoundError, subprocess.TimeoutExpired):
             return "Git is unavailable or the diff timed out."
 
