@@ -1,5 +1,7 @@
 """Native FlowState window and dark desktop theme."""
 from __future__ import annotations
+
+import time
 from PySide6.QtCore import QObject, QThread, Signal, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLayout,
@@ -271,6 +273,7 @@ class MainWindow(QMainWindow):
         self.send.setEnabled(False)
         self.send.setText("Thinking…")
         self.streamed = ""
+        self.generation_started = time.perf_counter()
         self.thread = QThread(self)
         self.worker = Worker(
             LocalLLMClient(self.config.api_base_url), self.config.model_name,
@@ -293,12 +296,20 @@ class MainWindow(QMainWindow):
         cursor.movePosition(cursor.MoveOperation.End)
         cursor.insertText(text)
         self.transcript.setTextCursor(cursor)
+        elapsed = max(time.perf_counter() - self.generation_started, 0.01)
+        estimated_tokens = max(1, len(self.streamed) // 4)
+        rate = estimated_tokens / elapsed
+        self.statusBar().showMessage(f"Generating locally · ~{rate:.1f} estimated tokens/sec")
 
     def _finished(self):
         if self.streamed:
             self.history.append({"role": "assistant", "content": self.streamed})
         self._restore_send()
-        self.statusBar().showMessage("Ready · Local inference")
+        elapsed = max(time.perf_counter() - self.generation_started, 0.01)
+        estimated_tokens = max(1, len(self.streamed) // 4)
+        self.statusBar().showMessage(
+            f"Ready · ~{estimated_tokens / elapsed:.1f} estimated tokens/sec"
+        )
 
     def _failed(self, message):
         self.transcript.appendPlainText("\n[Local inference error] " + message)
