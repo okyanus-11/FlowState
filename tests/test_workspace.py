@@ -27,8 +27,9 @@ def test_workspace_atomic_overwrite_keeps_recovery_copy(tmp_path, monkeypatch):
     monkeypatch.setattr(
         workspace_module, "user_data_dir", lambda _name: str(tmp_path / "app-data")
     )
-    workspace = Workspace(tmp_path / "project")
-    workspace.root.mkdir()
+    project = tmp_path / "project"
+    project.mkdir()
+    workspace = Workspace(project)
     workspace.write_text("src/demo.py", "print('before')\\n")
     written, recovery = workspace.write_text("src/demo.py", "print('after')\\n")
 
