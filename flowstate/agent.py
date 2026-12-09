@@ -24,16 +24,21 @@ class AgentTools:
     @staticmethod
     def _is_sensitive(path: Path) -> bool:
         name = path.name.lower()
+        sensitive_dirs = {".ssh", ".aws", ".gnupg", ".kube"}
         return (
-            name in {".env", ".envrc", ".npmrc", ".pypirc", ".netrc",
-                     "credentials.json", "secrets.json", "id_rsa", "id_ed25519"}
+            any(part.lower() in sensitive_dirs for part in path.parts)
+            or name in {".env", ".envrc", ".npmrc", ".pypirc", ".netrc",
+                        "credentials.json", "secrets.json", "id_rsa", "id_ed25519"}
             or name.startswith(".env.")
-            or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx"}
+            or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".der"}
         )
 
     def list_files(self, limit: int = 250) -> str:
         found = []
-        ignored = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
+        ignored = {
+            ".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build",
+            ".ssh", ".aws", ".gnupg", ".kube",
+        }
         for current, dirs, files in os.walk(self.workspace.root, followlinks=False):
             dirs[:] = [d for d in dirs if d not in ignored and not (Path(current) / d).is_symlink()]
             for filename in files:
