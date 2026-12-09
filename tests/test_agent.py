@@ -1,0 +1,40 @@
+import pytest
+
+from flowstate.agent import AgentError, AgentRunner, AgentTools
+from flowstate.workspace import Workspace
+
+
+def test_agent_tools_are_scoped_to_workspace(tmp_path):
+    workspace = Workspace(tmp_path)
+    tools = AgentTools(workspace)
+    result = tools.write_file("src/new.py", "print('ok')\n")
+    assert "src/new.py" in result
+    assert tools.read_file("src/new.py") == "print('ok')\n"
+    with pytest.raises(AgentError):
+        tools.execute("run_shell", {"command": "rm -rf ."})
+
+
+def test_agent_tool_rejects_path_escape(tmp_path):
+    tools = AgentTools(Workspace(tmp_path))
+    result = tools.execute("read_file", {"path": "../outside.txt"})
+    assert "Tool error" in result
+
+
+def test_agent_action_parser_accepts_final_json():
+    action = AgentRunner.parse_action('{"type":"final","content":"Finished"}')
+    assert action["type"] == "final"
+    assert action["content"] == "Finished"
+
+
+def test_agent_action_parser_rejects_unknown_action():
+    with pytest.raises(AgentError):
+        AgentRunner.parse_action('{"type":"shell","command":"whoami"}')
+
+
+def test_agent_runner_returns_local_model_final_answer(tmp_path):
+    class FakeClient:
+        def complete_chat(self, *args, **kwargs):
+            return '{"type":"final","content":"Task complete."}'
+
+    runner = AgentRunner(FakeClient(), Workspace(tmp_path))
+    assert runner.run_task("test-model", "Do a tiny task") == "Task complete."
