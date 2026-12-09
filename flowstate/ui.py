@@ -337,7 +337,7 @@ class MainWindow(QMainWindow):
             )
             if log_tail:
                 self.transcript.appendPlainText(
-                    "\\n[llama-server startup log, latest output]\\n" + log_tail
+                    "\n[llama-server startup log, latest output]\n" + log_tail
                 )
 
     def stop_engine(self):
