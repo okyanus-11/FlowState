@@ -36,3 +36,10 @@ def test_runtime_starts_and_stops_managed_process(tmp_path, monkeypatch):
     manager.stop()
     assert not manager.is_running()
     assert manager.log_path.exists()
+
+
+def test_runtime_reads_bounded_log_tail(tmp_path):
+    manager = LlamaServerManager()
+    manager.log_path = tmp_path / "llama-server.log"
+    manager.log_path.write_text("0123456789")
+    assert manager.read_log_tail(4) == "6789"
