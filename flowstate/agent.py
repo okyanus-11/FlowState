@@ -21,6 +21,16 @@ class AgentTools:
     def __init__(self, workspace: Workspace):
         self.workspace = workspace
 
+    @staticmethod
+    def _is_sensitive(path: Path) -> bool:
+        name = path.name.lower()
+        return (
+            name in {".env", ".envrc", ".npmrc", ".pypirc", ".netrc",
+                     "credentials.json", "secrets.json", "id_rsa", "id_ed25519"}
+            or name.startswith(".env.")
+            or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx"}
+        )
+
     def list_files(self, limit: int = 250) -> str:
         found = []
         ignored = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build"}
@@ -28,7 +38,7 @@ class AgentTools:
             dirs[:] = [d for d in dirs if d not in ignored and not (Path(current) / d).is_symlink()]
             for filename in files:
                 path = Path(current) / filename
-                if path.is_symlink():
+                if path.is_symlink() or self._is_sensitive(path):
                     continue
                 found.append(path.relative_to(self.workspace.root).as_posix())
                 if len(found) >= max(1, min(limit, 1000)):
@@ -36,6 +46,9 @@ class AgentTools:
         return "\n".join(found) if found else "(workspace is empty)"
 
     def read_file(self, path: str) -> str:
+        target = self.workspace.resolve(path)
+        if self._is_sensitive(target):
+            raise AgentError("Reading credential or secret files is blocked.")
         return self.workspace.read_text(path, max_bytes=500_000)
 
     def write_file(self, path: str, content: str) -> str:
@@ -49,7 +62,8 @@ class AgentTools:
             result = subprocess.run(
                 ["rg", "--line-number", "--fixed-strings", "--hidden",
                  "--glob", "!.git/**", "--glob", "!.venv/**",
-                 "--glob", "!node_modules/**", query, "."],
+                 "--glob", "!node_modules/**", "--glob", "!.env*",
+                 "--glob", "!*.pem", "--glob", "!*.key", query, "."],
                 cwd=self.workspace.root, capture_output=True, text=True,
                 timeout=15, check=False,
             )
