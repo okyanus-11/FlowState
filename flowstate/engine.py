@@ -88,7 +88,8 @@ class LocalLLMClient:
             response = httpx.post(
                 f"{self.base_url}/chat/completions",
                 json={"model": model, "messages": messages, "temperature": temperature,
-                      "max_tokens": max_tokens, "stream": False},
+                      "max_tokens": max_tokens, "stream": False,
+                      "response_format": {"type": "json_object"}},
                 headers={"Authorization": "Bearer local-flowstate"},
                 timeout=self.timeout,
             )
