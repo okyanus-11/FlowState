@@ -4,6 +4,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 from pathlib import Path
+from platformdirs import user_log_dir
 
 
 class RuntimeErrorFlowState(RuntimeError):
@@ -15,6 +16,8 @@ class LlamaServerManager:
 
     def __init__(self):
         self.process: subprocess.Popen | None = None
+        self.log_path = Path(user_log_dir("flowstate")) / "llama-server.log"
+        self._log_handle = None
 
     @staticmethod
     def executable() -> str | None:
@@ -42,11 +45,16 @@ class LlamaServerManager:
             "--n-gpu-layers", str(gpu_layers),
         ]
         try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._log_handle = self.log_path.open("ab")
             self.process = subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, start_new_session=True,
+                command, stdin=subprocess.DEVNULL, stdout=self._log_handle,
+                stderr=subprocess.STDOUT, start_new_session=True,
             )
         except OSError as exc:
+            if self._log_handle:
+                self._log_handle.close()
+                self._log_handle = None
             raise RuntimeErrorFlowState(f"Could not start llama-server: {exc}") from exc
 
     def is_running(self) -> bool:
@@ -64,6 +72,9 @@ class LlamaServerManager:
             self.process.kill()
             self.process.wait(timeout=3)
         self.process = None
+        if self._log_handle:
+            self._log_handle.close()
+            self._log_handle = None
 
 
 def nvidia_smi_summary() -> dict[str, str] | None:
