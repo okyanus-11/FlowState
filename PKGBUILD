@@ -8,7 +8,7 @@ url="https://github.com/okyanus-11/FlowState"
 license=('MIT')
 depends=(
   'python'
-  'python-pyside6'
+  'pyside6'
   'python-httpx'
   'python-platformdirs'
   'python-psutil'
