@@ -43,7 +43,7 @@ The Qwen3 Abliterated profile is pre-created and selected by default, but you mu
 ### Install system dependencies
 
 ```bash
-sudo pacman -S --needed git python python-pyside6 python-httpx python-platformdirs python-psutil
+sudo pacman -S --needed git python pyside6 python-httpx python-platformdirs python-psutil
 ```
 
 Install llama.cpp using your preferred Arch package source and confirm `llama-server` is on `PATH`.
