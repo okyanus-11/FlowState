@@ -20,6 +20,11 @@ class AgentTools:
 
     def __init__(self, workspace: Workspace):
         self.workspace = workspace
+        self.write_revision = 0
+        self.tested_revision = 0
+        self.diff_revision = 0
+        self.tests_passed: bool | None = None
+        self.last_test_result = ""
 
     @staticmethod
     def _is_sensitive(path: Path) -> bool:
@@ -61,6 +66,7 @@ class AgentTools:
         if self._is_sensitive(target):
             raise AgentError("Writing credential or secret files is blocked.")
         written, recovery = self.workspace.write_text(path, content)
+        self.write_revision += 1
         message = (
             f"Wrote {written.relative_to(self.workspace.root)} "
             f"({len(content)} characters)."
@@ -94,6 +100,7 @@ class AgentTools:
             return "Search timed out."
 
     def run_tests(self, timeout: int = 180) -> str:
+        self.tested_revision = self.write_revision
         try:
             result = subprocess.run(
                 [sys.executable, "-m", "pytest", "-q"],
@@ -101,13 +108,20 @@ class AgentTools:
                 timeout=max(10, min(timeout, 300)), check=False,
             )
             output = (result.stdout + "\n" + result.stderr).strip()
-            return f"Exit code: {result.returncode}\n{output[-16000:]}"
+            self.tests_passed = result.returncode == 0
+            self.last_test_result = f"Exit code: {result.returncode}\n{output[-16000:]}"
+            return self.last_test_result
         except subprocess.TimeoutExpired:
-            return "Test suite timed out."
+            self.tests_passed = False
+            self.last_test_result = "Test suite timed out."
+            return self.last_test_result
         except OSError as exc:
-            return f"Could not run tests: {exc}"
+            self.tests_passed = False
+            self.last_test_result = f"Could not run tests: {exc}"
+            return self.last_test_result
 
     def git_diff(self) -> str:
+        self.diff_revision = self.write_revision
         try:
             result = subprocess.run(
                 ["git", "diff", "--no-ext-diff", "--",
@@ -230,8 +244,35 @@ class AgentRunner:
             )
             action = self.parse_action(response)
             if action["type"] == "final":
+                summary = str(action.get("content", "Task finished without a summary."))
+                if self.tools.write_revision > self.tools.tested_revision:
+                    self._emit("Verification · running tests after the latest edits")
+                    result = self.tools.run_tests()
+                    messages.append({"role": "assistant", "content": response})
+                    messages.append({
+                        "role": "user",
+                        "content": "Required post-edit test run:\\n" + result
+                                   + "\\nRepair failures if possible, then finish.",
+                    })
+                    continue
+                if self.tools.write_revision > self.tools.diff_revision:
+                    self._emit("Review · inspecting the latest workspace diff")
+                    result = self.tools.git_diff()
+                    messages.append({"role": "assistant", "content": response})
+                    messages.append({
+                        "role": "user",
+                        "content": "Required post-edit diff review:\\n" + result
+                                   + "\\nReview these changes, then finish.",
+                    })
+                    continue
                 self._emit("Agent finished")
-                return str(action.get("content", "Task finished without a summary."))
+                if self.tools.write_revision and self.tools.tests_passed is False:
+                    summary += (
+                        "\\n\\nVerification did not pass. Review the test output "
+                        "and workspace changes before keeping this work.\\n"
+                        + self.tools.last_test_result[-4000:]
+                    )
+                return summary
             name = str(action.get("name", ""))
             arguments = action.get("arguments", {})
             if not isinstance(arguments, dict):
