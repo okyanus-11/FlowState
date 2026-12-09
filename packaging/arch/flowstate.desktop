@@ -2,7 +2,7 @@
 Name=FlowState
 Comment=Fully local AI coding workstation
 Exec=flowstate
-Icon=applications-development
+Icon=flowstate
 Terminal=false
 Type=Application
 Categories=Development;IDE;Utility;
