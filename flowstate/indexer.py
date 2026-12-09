@@ -17,7 +17,7 @@ TEXT_EXTENSIONS = {
 IGNORED_DIRS = {
     ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__",
     ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build", "target",
-    ".next", ".tox", ".idea", ".vscode", ".ssh", ".aws", ".gnupg",
+    ".next", ".tox", ".idea", ".vscode", ".ssh", ".aws", ".gnupg", ".kube",
 }
 SENSITIVE_NAMES = {
     ".env", ".env.local", ".env.production", "id_rsa", "id_ed25519",
