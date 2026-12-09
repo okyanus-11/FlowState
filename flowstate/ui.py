@@ -68,24 +68,24 @@ class AgentWorker(QObject):
     error = Signal(str)
 
     def __init__(self, client, model, workspace, task, temperature, max_tokens,
-                 context_messages=None):
+                 context_messages=None, context_size=8192):
         super().__init__()
         self.args = (
             client, model, workspace, task, temperature, max_tokens,
-            context_messages or [],
+            context_messages or [], context_size,
         )
 
     def run(self):
         try:
             (client, model, workspace, task, temperature, max_tokens,
-             context_messages) = self.args
+             context_messages, context_size) = self.args
             runner = AgentRunner(
                 client, Workspace(workspace), max_steps=16,
                 on_event=self.progress.emit,
             )
             result = runner.run_task(
                 model, task, temperature=temperature, max_tokens=max_tokens,
-                context_messages=context_messages,
+                context_messages=context_messages, context_size=context_size,
             )
             self.done.emit(result)
         except Exception as exc:
@@ -448,7 +448,7 @@ class MainWindow(QMainWindow):
             self.worker = AgentWorker(
                 client, self.config.model_name, str(workspace), prompt,
                 self.config.temperature, self.config.max_tokens,
-                messages[:-1],
+                messages[:-1], profile.context_size,
             )
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
