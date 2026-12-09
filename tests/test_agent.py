@@ -53,3 +53,25 @@ def test_agent_action_parser_tolerates_short_preamble():
         'Next step: {"type":"final","content":"All set."}'
     )
     assert action["content"] == "All set."
+
+
+def test_agent_runner_emits_progress_events(tmp_path):
+    events = []
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = 0
+
+        def complete_chat(self, *args, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return '{"type":"tool","name":"list_files","arguments":{}}'
+            return '{"type":"final","content":"Inspected."}'
+
+    runner = AgentRunner(
+        FakeClient(), Workspace(tmp_path), on_event=events.append
+    )
+    assert runner.run_task("test-model", "Inspect this project") == "Inspected."
+    assert events[0].startswith("Agent started")
+    assert any(event.startswith("Tool · list_files") for event in events)
+    assert events[-1] == "Agent finished"
