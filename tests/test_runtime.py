@@ -1,4 +1,3 @@
-from pathlib import Path
 import pytest
 from flowstate.runtime import LlamaServerManager, RuntimeErrorFlowState
 
@@ -13,7 +12,10 @@ def test_runtime_rejects_missing_or_non_gguf_model(tmp_path):
         manager.start(str(text_file))
 
 
-def test_runtime_rejects_invalid_port():
+def test_runtime_rejects_invalid_port(tmp_path, monkeypatch):
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"not-a-real-model")
     manager = LlamaServerManager()
-    with pytest.raises(RuntimeErrorFlowState):
-        manager.start("/tmp/model.gguf", port=70000)
+    monkeypatch.setattr(manager, "executable", lambda: "/usr/bin/true")
+    with pytest.raises(ValueError, match="Port"):
+        manager.start(str(model), port=70000)
