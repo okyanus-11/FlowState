@@ -6,6 +6,8 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLay
     QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton,
     QSpinBox, QDoubleSpinBox, QVBoxLayout, QWidget)
 from flowstate.engine import LocalLLMClient, InferenceError
+from flowstate.models import ModelRegistry
+from flowstate.model_dialog import ModelManagerDialog
 
 STYLESHEET = """
 QWidget { background:#101116; color:#e8e9f1; font-family:Inter,sans-serif; font-size:13px; }
@@ -88,6 +90,7 @@ class MainWindow(QMainWindow):
     def __init__(self, config):
         super().__init__()
         self.config = config
+        self.model_registry = ModelRegistry()
         self.history = []
         self.thread = None
         self.streamed = ""
@@ -123,6 +126,9 @@ class MainWindow(QMainWindow):
         self.model_label.setWordWrap(True)
         self.model_label.setObjectName("Muted")
         side.addWidget(self.model_label)
+        models = QPushButton("▦  Models")
+        models.clicked.connect(self.open_models)
+        side.addWidget(models)
         settings = QPushButton("⚙  Settings")
         settings.clicked.connect(self.open_settings)
         side.addWidget(settings)
@@ -168,6 +174,15 @@ class MainWindow(QMainWindow):
                 return
             original(event)
         return handler
+
+    def open_models(self):
+        dialog = ModelManagerDialog(self.model_registry, self)
+        dialog.exec()
+        active = self.model_registry.get_default()
+        self.config.model_name = active.name
+        self.config.save()
+        self.model_label.setText("MODEL  ·  " + active.name)
+        self.statusBar().showMessage("Model profile selected · start its local backend to chat")
 
     def open_settings(self):
         dialog = SettingsDialog(self.config, self)
