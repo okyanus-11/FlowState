@@ -131,8 +131,13 @@ class AgentRunner:
 
     @staticmethod
     def parse_action(content: str) -> dict[str, Any]:
+        cleaned = content.strip()
+        if not cleaned.startswith("{"):
+            start, end = cleaned.find("{"), cleaned.rfind("}")
+            if start >= 0 and end > start:
+                cleaned = cleaned[start:end + 1]
         try:
-            action = json.loads(content.strip())
+            action = json.loads(cleaned)
         except json.JSONDecodeError as exc:
             raise AgentError(f"Model returned invalid action JSON: {exc}") from exc
         if not isinstance(action, dict) or action.get("type") not in {"tool", "final"}:
