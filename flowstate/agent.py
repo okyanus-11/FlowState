@@ -52,8 +52,17 @@ class AgentTools:
         return self.workspace.read_text(path, max_bytes=500_000)
 
     def write_file(self, path: str, content: str) -> str:
-        target = self.workspace.write_text(path, content)
-        return f"Wrote {target.relative_to(self.workspace.root)} ({len(content)} characters)."
+        target = self.workspace.resolve(path)
+        if self._is_sensitive(target):
+            raise AgentError("Writing credential or secret files is blocked.")
+        written, recovery = self.workspace.write_text(path, content)
+        message = (
+            f"Wrote {written.relative_to(self.workspace.root)} "
+            f"({len(content)} characters)."
+        )
+        if recovery:
+            message += f" Previous contents saved for recovery at {recovery}."
+        return message
 
     def search_text(self, query: str, limit: int = 40) -> str:
         if not query.strip():
@@ -63,7 +72,12 @@ class AgentTools:
                 ["rg", "--line-number", "--fixed-strings", "--hidden",
                  "--glob", "!.git/**", "--glob", "!.venv/**",
                  "--glob", "!node_modules/**", "--glob", "!.env*",
-                 "--glob", "!*.pem", "--glob", "!*.key", query, "."],
+                 "--glob", "!**/.npmrc", "--glob", "!**/.pypirc",
+                 "--glob", "!**/.netrc", "--glob", "!**/credentials.json",
+                 "--glob", "!**/secrets.json", "--glob", "!**/*.pem",
+                 "--glob", "!**/*.key", "--glob", "!**/*.p12",
+                 "--glob", "!**/*.pfx", "--glob", "!**/*.crt",
+                 "--glob", "!**/*.cer", "--glob", "!**/*.der", query, "."],
                 cwd=self.workspace.root, capture_output=True, text=True,
                 timeout=15, check=False,
             )
@@ -186,11 +200,17 @@ class AgentRunner:
         return action
 
     def run_task(self, model: str, task: str, temperature: float = 0.1,
-                 max_tokens: int = 4096) -> str:
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": task},
-        ]
+                 max_tokens: int = 4096,
+                 context_messages: list[dict[str, str]] | None = None) -> str:
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        # Keep only a bounded, plain-text slice of the prior conversation.
+        for item in (context_messages or [])[-12:]:
+            role = item.get("role")
+            content = item.get("content")
+            if role not in {"system", "user", "assistant"} or not isinstance(content, str):
+                continue
+            messages.append({"role": role, "content": content[:12000]})
+        messages.append({"role": "user", "content": task})
         self._emit("Agent started · inspecting the selected workspace")
         for step in range(self.max_steps):
             self._emit(f"Thinking · step {step + 1}/{self.max_steps}")
