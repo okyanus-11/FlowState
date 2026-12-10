@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from flowstate.agent import AgentError, AgentRunner, AgentTools
@@ -115,6 +117,25 @@ def test_agent_hides_sensitive_directories(tmp_path):
     assert ".ssh" not in tools.list_files()
     result = tools.execute("read_file", {"path": ".ssh/id_ed25519"})
     assert "credential or secret files is blocked" in result
+
+
+def test_agent_search_excludes_sensitive_directories(tmp_path, monkeypatch):
+    captured = {}
+
+    def fake_run(args, **kwargs):
+        captured["args"] = args
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr("flowstate.agent.subprocess.run", fake_run)
+    AgentTools(Workspace(tmp_path)).search_text("API_TOKEN")
+
+    args = captured["args"]
+    globs = {
+        args[index + 1]
+        for index, value in enumerate(args[:-1])
+        if value == "--glob"
+    }
+    assert {"!**/.ssh/**", "!**/.aws/**", "!**/.gnupg/**", "!**/.kube/**"} <= globs
 
 
 def test_agent_forces_tests_and_diff_review_after_edits(tmp_path, monkeypatch):
