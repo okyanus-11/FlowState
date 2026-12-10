@@ -84,6 +84,8 @@ class AgentTools:
                 ["rg", "--line-number", "--fixed-strings", "--hidden",
                  "--glob", "!.git/**", "--glob", "!.venv/**",
                  "--glob", "!node_modules/**", "--glob", "!.env*",
+                 "--glob", "!**/.ssh/**", "--glob", "!**/.aws/**",
+                 "--glob", "!**/.gnupg/**", "--glob", "!**/.kube/**",
                  "--glob", "!**/.npmrc", "--glob", "!**/.pypirc",
                  "--glob", "!**/.netrc", "--glob", "!**/credentials.json",
                  "--glob", "!**/secrets.json", "--glob", "!**/*.pem",
